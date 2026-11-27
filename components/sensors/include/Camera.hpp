@@ -154,5 +154,5 @@ public:
     bool listenIT();
     bool turnOn();
     bool turnOff();
-    int getSample() const;
+    uint32_t getSample() const;
 };

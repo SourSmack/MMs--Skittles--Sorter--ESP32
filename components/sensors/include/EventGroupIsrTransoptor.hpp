@@ -34,7 +34,7 @@ public:
 
     bool listenIT()  ;
     
-    const void* getSample()const   ;
+    uint32_t getSample()const   ;
     bool stopListeningIT()   ;
 
 
