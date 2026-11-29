@@ -10,9 +10,7 @@ class NemaTesting : public ::testing::Test {
 protected:
     PlannerMOCK planner;
     StepperMOCK stepper;
-    TaskMOCK task;
-
-    Nema<PlannerMOCK, StepperMOCK, TaskMOCK> nemaEngine{ 0, 0, planner, stepper, task };
+    Nema<PlannerMOCK, StepperMOCK, TaskMOCK> nemaEngine{ 0, 0, planner, stepper };
     const motionBlock_t VALID_BLOCK { 1, 2, true };
     const motionBlock_t INVALID_BLOCK { 0, 0, false };
 
@@ -65,14 +63,12 @@ TEST_F(moveToCup, HappyPathNotEnqueue) {
 
     EXPECT_CALL(plannerMockImpl, stop()).Times(1);
 
-    EXPECT_CALL(plannerMockImpl, calculateFrequency(_))
-        .WillOnce(Return(VALID_BLOCK))
-        .WillOnce(Return(VALID_BLOCK))
-        .WillOnce(Return(VALID_BLOCK))
-        .WillOnce(Return(VALID_BLOCK))
-        .WillOnce(Return(INVALID_BLOCK));
-
-    EXPECT_CALL(stepperMockImpl, enqueue(_)).Times(4);
+    // Kod wykonuje na przemian: calculateFrequency -> enqueue, aż do niepoprawnego bloku.
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_CALL(plannerMockImpl, calculateFrequency(_)).WillOnce(Return(VALID_BLOCK));
+        EXPECT_CALL(stepperMockImpl, enqueue(VALID_BLOCK));
+    }
+    EXPECT_CALL(plannerMockImpl, calculateFrequency(_)).WillOnce(Return(INVALID_BLOCK));
     EXPECT_CALL(plannerMockImpl, start()).Times(1);
 
     nemaEngine.moveToCup(moveBlock_t{ 0 }, moveInfo_t{ false, false }, 0);

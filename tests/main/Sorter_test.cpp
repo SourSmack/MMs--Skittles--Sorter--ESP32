@@ -13,6 +13,7 @@ g++ -std=c++23 -g Sorter_test.cpp -o Sorter_test
 
 */
 #include "ConceptsConfig.hpp"
+#include <magic_enum.hpp>
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "freertos/FreeRTOS.h"
@@ -41,14 +42,7 @@ protected:
     etl::optional<mockEventFlags> tmp_eventFlags = mockEventFlags::create(eg, (BIT_DISKSSENSOR_INPUT | BIT_TRANSOPTOR_INPUT | BIT_SLIDE_ENGINE_FINISHED | BIT_DISK_ENGINE_FINISHED));
     mockEventFlags& eventFlags = *tmp_eventFlags;
 
-    // --- SORTING TASK ---
-    etl::optional<TaskMOCK> tmp_sortingTask = TaskMOCK::create(nullptr, nullptr, 2048, 5);
-    TaskMOCK& sortingTask = *tmp_sortingTask;
-
     // --- SLIDE ---
-    etl::optional<TaskMOCK> tmp_slideTask = TaskMOCK::create(nullptr, nullptr, 2048, 5);
-    TaskMOCK& slideTask = *tmp_slideTask;
-
     etl::optional<StepperMOCK> tmp_slideStepper = StepperMOCK::create(0, 0);
     StepperMOCK& slideStepper = *tmp_slideStepper;
 
@@ -56,22 +50,19 @@ protected:
     PlannerMOCK& slidePlanner = *tmp_slidePlanner;
 
     // EngMOCK używa wygenerowanych referencji, które są już bezpiecznie zainicjalizowane wyżej
-    etl::optional<mockEng> tmp_slideEng = mockEng::create(0, 0, slidePlanner, slideStepper, slideTask);
+    etl::optional<mockEng> tmp_slideEng = mockEng::create(0, 0, slidePlanner, slideStepper);
     mockEng& slideEng = *tmp_slideEng;
 
     SensorMOCK slideSensor{}; // O ile ten Mock ma konstruktor bezargumentowy
 
     // --- DISKS ---
-    etl::optional<TaskMOCK> tmp_disksTask = TaskMOCK::create(nullptr, nullptr, 2048, 5);
-    TaskMOCK& disksTask = *tmp_disksTask;
-
     etl::optional<PlannerMOCK> tmp_disksPlanner = PlannerMOCK::create();
     PlannerMOCK& disksPlanner = *tmp_disksPlanner;
 
     etl::optional<StepperMOCK> tmp_disksStepper = StepperMOCK::create(0, 0);
     StepperMOCK& disksStepper = *tmp_disksStepper;
 
-    etl::optional<mockEng> tmp_disksEng = mockEng::create(0, 0, disksPlanner, disksStepper, disksTask);
+    etl::optional<mockEng> tmp_disksEng = mockEng::create(0, 0, disksPlanner, disksStepper);
     mockEng& disksEng = *tmp_disksEng;
 
     SensorMOCK disksSensor{};
@@ -83,7 +74,13 @@ protected:
 
     SorterTesting() {
         // Konstrukcja głównego obiektu Sortera w miejscu
-        sorter.emplace( eventFlags, sortingTask, slideEng, slideSensor, disksEng, disksSensor );
+        sorter.emplace( eventFlags, slideEng, slideSensor, disksEng, disksSensor );
+    }
+
+    void TearDown() override {
+        testing::Mock::VerifyAndClearExpectations(&engMockImpl);
+        testing::Mock::VerifyAndClearExpectations(&taskMockImpl);
+        testing::Mock::VerifyAndClearExpectations(&eventGroupMockImpl<EventGroupHandle_t, EventBits_t>);
     }
 };
 
@@ -114,13 +111,13 @@ TEST_F( sortSingleCandyTEST , HappyPath){
     testing::InSequence seq ;
 
     auto testingValue{ 0 } ;
-    EXPECT_CALL( disksEng , moveImpl( testing::_ , testing::_, testing::_)).Times(1);
+    EXPECT_CALL( engMockImpl , moveImpl( testing::_ , testing::_, testing::_)).Times(1);
 
     EXPECT_CALL( disksSensor , getSample() ).Times(1).WillOnce( testing::Return( testingValue ) );
 
-    EXPECT_CALL( slideEng , moveToCupImpl( cupsMoves[ testingValue ] , testing::_, testing::_)).Times(1) ;
+    EXPECT_CALL( engMockImpl , moveToCupImpl( cupsMoves[ testingValue ] , testing::_, testing::_)).Times(1) ;
 
-    EXPECT_CALL( disksEng , moveImpl( testing::_ , testing::_, testing::_)).Times(1) ;
+    EXPECT_CALL( engMockImpl , moveImpl( testing::_ , testing::_, testing::_)).Times(1) ;
 
     auto result = sorter->sortSingleCandy() ; 
 
@@ -131,7 +128,7 @@ TEST_F( sortSingleCandyTEST , HappyPath){
 }
 TEST_F( startSortingTest , HappyPath){
     testing::InSequence sq ;
-    EXPECT_CALL( sortingTask ,   start() ).Times(1);
+    EXPECT_CALL( taskMockImpl ,   start() ).Times(1);
 
     sorter->startSorting() ;
 }
@@ -142,11 +139,11 @@ TEST_F( DisksHomingTest  , sensorDONTDetectsUnder5thAttempts ){
 
     EXPECT_CALL( disksSensor , listenIT() ).Times(1).WillOnce( testing::Return( true ));
 
-    EXPECT_CALL( disksEng , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
+    EXPECT_CALL( engMockImpl , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
 
-    EXPECT_CALL( eventFlags , waitBits( BIT_DISKSSENSOR_INPUT , mockEventFlags::MAX_DELAY ) )
+    EXPECT_CALL( (eventGroupMockImpl<EventGroupHandle_t, EventBits_t>) , waitBits( BIT_DISKSSENSOR_INPUT , mockEventFlags::MAX_DELAY ) )
         .WillRepeatedly( testing::Return( false )) ;
-    EXPECT_CALL( disksEng , stop() ).Times(1).WillOnce( testing::Return( true )); 
+    EXPECT_CALL( engMockImpl , stop() ).Times(1).WillOnce( testing::Return( true )); 
 
     
     auto result = sorter->homingDisks() ;
@@ -161,12 +158,12 @@ TEST_F( SlideHomingTest , sensorDONTDetectsUnder5thAttempts ){
     testing::InSequence sq ;
     EXPECT_CALL( slideSensor , listenIT() ).Times(1).WillOnce( testing::Return( true ));
 
-    EXPECT_CALL( slideEng , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
+    EXPECT_CALL( engMockImpl , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
 
-    EXPECT_CALL( eventFlags , waitBits( BIT_TRANSOPTOR_INPUT , mockEventFlags::MAX_DELAY ) )
+    EXPECT_CALL( (eventGroupMockImpl<EventGroupHandle_t, EventBits_t>) , waitBits( BIT_TRANSOPTOR_INPUT , mockEventFlags::MAX_DELAY ) )
         .WillRepeatedly( testing::Return( false )) ;
     
-    EXPECT_CALL( slideEng , stop() ).Times(1).WillOnce( testing::Return( true )); 
+    EXPECT_CALL( engMockImpl , stop() ).Times(1).WillOnce( testing::Return( true )); 
 
 
     
@@ -180,16 +177,16 @@ TEST_F( DisksHomingTest  , sensorDetectsUnder5thAttempts ){
 
     EXPECT_CALL( disksSensor , listenIT() ).Times(1).WillOnce( testing::Return( true ));
 
-    EXPECT_CALL( disksEng , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
+    EXPECT_CALL( engMockImpl , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
 
-    EXPECT_CALL( eventFlags , waitBits( BIT_DISKSSENSOR_INPUT , mockEventFlags::MAX_DELAY ) )
+    EXPECT_CALL( (eventGroupMockImpl<EventGroupHandle_t, EventBits_t>) , waitBits( BIT_DISKSSENSOR_INPUT , mockEventFlags::MAX_DELAY ) )
         .WillOnce( testing::Return( false ))
         .WillOnce( testing::Return( false ))
         .WillOnce( testing::Return( true ))
         .WillRepeatedly( testing::Return( false )) ;
     
 
-    EXPECT_CALL( disksEng , stop() ).Times(1).WillOnce( testing::Return( true ));
+    EXPECT_CALL( engMockImpl , stop() ).Times(1).WillOnce( testing::Return( true ));
 
     EXPECT_CALL( disksSensor , stopListeningIT() ).Times(1).WillOnce( testing::Return( true ));
     
@@ -205,16 +202,16 @@ TEST_F( SlideHomingTest , sensorDetectsUnder5thAttempts ){
     testing::InSequence sq ;
     EXPECT_CALL( slideSensor , listenIT() ).Times(1).WillOnce( testing::Return( true ));
 
-    EXPECT_CALL( slideEng , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
+    EXPECT_CALL( engMockImpl , moveImpl( testing::_ , testing::_ , testing::_ ) ).Times(1);
 
-    EXPECT_CALL( eventFlags , waitBits( BIT_TRANSOPTOR_INPUT , mockEventFlags::MAX_DELAY ) )
+    EXPECT_CALL( (eventGroupMockImpl<EventGroupHandle_t, EventBits_t>) , waitBits( BIT_TRANSOPTOR_INPUT , mockEventFlags::MAX_DELAY ) )
         .WillOnce( testing::Return( false ))
         .WillOnce( testing::Return( false ))
         .WillOnce( testing::Return( true ))
         .WillRepeatedly( testing::Return( false )) ;
     
 
-    EXPECT_CALL( slideEng , stop() ).Times(1).WillOnce( testing::Return( true ));
+    EXPECT_CALL( engMockImpl , stop() ).Times(1).WillOnce( testing::Return( true ));
 
     EXPECT_CALL( slideSensor , stopListeningIT() ).Times(1).WillOnce( testing::Return( true ));
 

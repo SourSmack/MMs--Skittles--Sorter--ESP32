@@ -67,9 +67,14 @@ inline TaskMockImpl taskMockImpl;
 
 class TaskMOCK {
 public:
-    static etl::optional<TaskMOCK> create(void (*task)(void* arg), void* arg, const uint32_t stackSize, const uint32_t priority) {
-        return TaskMOCK{};
-    }
+    TaskMOCK(void (*p_entry)(void* arg), void* p_arg, const uint32_t stackSize, const uint32_t priority)
+        : entry(p_entry), arg(p_arg) {}
+
+    // Runs the entry point exactly as the owner bound it (function + `this`).
+    void runEntry() { entry(arg); }
+
+    void (*entry)(void*) { nullptr };
+    void* arg { nullptr };
 
     bool notify(const uint32_t message) { return taskMockImpl.notify(message); }
     bool requestStop() { return taskMockImpl.requestStop(); }
@@ -159,11 +164,9 @@ public:
     using Stepper = N;
     using Task = M;
 
-    static etl::optional<EngMOCK> create(const int8_t stepPin, const int8_t dirPin, Planner& planner, Stepper& engine, Task& taskSpace) {
+    static etl::optional<EngMOCK> create(const int8_t stepPin, const int8_t dirPin, Planner& planner, Stepper& engine) {
         return EngMOCK{};
     }
-
-    static void dataRelayTask(void* arg) {}
 
     bool isRunning() const { return engMockImpl.isRunning(); }
     long position() { return engMockImpl.position(); }

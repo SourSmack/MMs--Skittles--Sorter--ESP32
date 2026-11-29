@@ -161,8 +161,9 @@ TEST_F( FREERTOS_join_test , happyPath){
         .WillOnce(testing::Return( pdPASS )); 
 
 
-  EXPECT_CALL( rtosMock , myTaskYield() )
-        .WillOnce(testing::Invoke([this]() { 
+    // join() śpi po 1 ticku (vTaskDelay), dopóki task nie skończy.
+    EXPECT_CALL( rtosMock , vTaskDelay( 1 ) )
+        .WillOnce(testing::Invoke([this]( TickType_t ) { 
             this->setTaskRunning(false); 
         }));
     EXPECT_TRUE( dummyTask.join() );
@@ -192,13 +193,36 @@ bool Mission<TaskHandle_t>::join(){
 }
 */
 TEST_F( FREERTOS_start_test, happyPath ){
-    EXPECT_CALL( rtosMock , xTaskCreatePinnedToCore( _  , _ , _ , _ , _ , _ , _)).Times(1).WillOnce( testing::Return( pdPASS));
+    // Trampolina _task musi dostać wskaźnik na Mission (this), nie na arg użytkownika.
+    EXPECT_CALL( rtosMock , xTaskCreatePinnedToCore( _  , _ , _ , static_cast<void*>( &dummyTask ) , _ , _ , _))
+        .Times(1).WillOnce( testing::Return( pdPASS));
     EXPECT_TRUE( dummyTask.start() ) ;
+    // Flaga ustawiana przed utworzeniem taska - join() zaraz po start() nie przegapi taska.
+    EXPECT_TRUE( dummyTask.isRunning() ) ;
+
+    setTaskRunning( false ) ; // mock nie uruchomił taska - nie pozwól destruktorowi czekać
 }
 
 TEST_F( FREERTOS_start_test, xTaskCreateFAIL ){
     EXPECT_CALL( rtosMock , xTaskCreatePinnedToCore( _  , _ , _ , _ , _ , _ , _)).Times(1).WillOnce( testing::Return( pdFAIL ));
     EXPECT_FALSE( dummyTask.start() ) ;
+    EXPECT_FALSE( dummyTask.isRunning() ) ;
+}
+
+TEST_F( FREERTOS_start_test, nullTaskFunctionFails ){
+    Mission<TaskHandle_t> emptyTask{ nullptr, nullptr, 2048, 5 };
+    EXPECT_CALL( rtosMock , xTaskCreatePinnedToCore( _  , _ , _ , _ , _ , _ , _)).Times(0);
+    EXPECT_FALSE( emptyTask.start() ) ;
+}
+
+TEST( FREERTOS_event_test, flagsAreDistinctNonZeroMasks ){
+    constexpr auto f = Mission<TaskHandle_t>::event.flags ;
+    EXPECT_NE( f.stop , 0u ) ;
+    EXPECT_NE( f.pause , 0u ) ;
+    EXPECT_NE( f.resume , 0u ) ;
+    EXPECT_EQ( f.stop & f.pause , 0u ) ;
+    EXPECT_EQ( f.stop & f.resume , 0u ) ;
+    EXPECT_EQ( f.pause & f.resume , 0u ) ;
 }
 /*
 bool Mission<TaskHandle_t>::start() {
@@ -231,7 +255,7 @@ TEST_F( FREERTOS_stopRequested_test , happyPath ){
     
     EXPECT_CALL(rtosMock, xTaskGenericNotifyWait(_, _, _, _, _))
         .WillOnce(DoAll(
-            SetArgPointee<3>( Mission<TaskHandle_t>::stopBit ), 
+            SetArgPointee<3>( Mission<TaskHandle_t>::event.flags.stop ), 
             Return(pdPASS)                           
         ));
 

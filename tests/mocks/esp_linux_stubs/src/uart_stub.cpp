@@ -10,3 +10,7 @@ esp_err_t uart_flush(uart_port_t) { return ESP_OK; }
 esp_err_t uart_flush_input(uart_port_t) { return ESP_OK; }
 esp_err_t uart_wait_tx_done(uart_port_t, TickType_t) { return ESP_OK; }
 esp_err_t uart_get_buffered_data_len(uart_port_t, size_t *size) { if (size) *size = 0; return ESP_OK; }
+esp_err_t uart_enable_pattern_det_baud_intr(uart_port_t, char, uint8_t, int, int, int) { return ESP_OK; }
+esp_err_t uart_disable_pattern_det_intr(uart_port_t) { return ESP_OK; }
+esp_err_t uart_pattern_queue_reset(uart_port_t, int) { return ESP_OK; }
+int       uart_pattern_pop_pos(uart_port_t) { return -1; }

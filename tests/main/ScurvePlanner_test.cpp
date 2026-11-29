@@ -28,11 +28,11 @@ void testAdapter(const RESULT& move) {
 
 class ScurveTesting : public ::testing::Test {
 protected:
-    TaskMOCK taskMock;
-    ScurvePlanner<moveBlock_t, TaskMOCK> planner{ taskMock, testAdapter };
+    ScurvePlanner<moveBlock_t, TaskMOCK> planner{ testAdapter };
 
+    // Runs the task body through the planner's own task - also verifies the binding.
     void runTask() {
-        ScurvePlanner<moveBlock_t, TaskMOCK>::scurveTask(&planner);
+        planner.task.runEntry();
     }
 
     void SetUp() override {
@@ -175,7 +175,20 @@ using TaskLoopTest = ScurveTesting;
 
 // Testujemy, czy funkcja Taska zatrzyma się, gdy `stopRequested()` zwróci true
 TEST_F(TaskLoopTest, taskExitsOnStopRequest) {
+    // Pętla sprawdza stopRequested() jako pierwsze - przy true kończy się od razu.
+    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested()).WillOnce(Return(true));
+    EXPECT_CALL(staticMethodsTaskMOCK, waitForNotify(_, _)).Times(0);
+
+    runTask();
+}
+
+// Jedna iteracja z pustą kolejką: brak pauzy -> yield -> stop.
+TEST_F(TaskLoopTest, emptyQueueYieldsUntilStop) {
     testing::InSequence seq;
-    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested());
+    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested()).WillOnce(Return(false));
     EXPECT_CALL(staticMethodsTaskMOCK, waitForNotify(_, _)).WillOnce(Return(false));
+    EXPECT_CALL(staticMethodsTaskMOCK, yield());
+    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested()).WillOnce(Return(true));
+
+    runTask();
 }
