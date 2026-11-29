@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS 
-                   # Jeśli masz oddzielny main.cpp, dopisz go tutaj
+        "esp_app_main.cpp"
     INCLUDE_DIRS 
         "."
     REQUIRES 

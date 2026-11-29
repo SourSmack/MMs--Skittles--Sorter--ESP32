@@ -18,7 +18,7 @@ struct message_t{
     uint8_t plannersQueueFull : 1  { 0 }  ; 
     
 };
-auto message { message_t{} };
+inline message_t message{};
 
 typedef enum {
     ERR = - 1 , 
@@ -30,25 +30,28 @@ template < PlannerConcept Planner , StepperConcept Stepper , TaskConcept Task >
 class Nema  
 {
 public:
-    friend class NemaTesting ; template< class T = Nema <  Planner , Stepper , Task>> 
-    static etl::optional< T > create( int8_t stepPin , int8_t dirPin , Planner &planner ,Stepper &engine  , Task &task ){
-        T tmp{ stepPin, dirPin , planner , engine , task } ; 
+    friend class NemaTesting ;
 
-        if ( ! tmp.init()  ) return etl::nullopt ;
+    static constexpr uint32_t DEFAULT_STACK_SIZE { 2048 } ;
+    static constexpr uint32_t DEFAULT_PRIORITY   { 4 } ;
 
-        return tmp ; 
-    }
-    
-    Nema( int8_t stepPin , int8_t dirPin , Planner &p_scurve , Stepper &p_stepper , Task &p_task): 
-        stepPin(stepPin) , dirPin( dirPin ), scurve( p_scurve ) , stepper( p_stepper) , task( p_task){} 
+    Nema( int8_t stepPin , int8_t dirPin , Planner &p_scurve , Stepper &p_stepper ,
+          uint32_t stackSize = DEFAULT_STACK_SIZE , uint32_t priority = DEFAULT_PRIORITY ):
+        stepPin(stepPin) , dirPin( dirPin ), scurve( p_scurve ) , stepper( p_stepper) ,
+        task( &Nema::dataRelayTask , this , stackSize , priority ){}
+
+    // The owned task holds `this` - the object must never be copied or moved.
+    // Construct it in place (e.g. etl::optional::emplace).
+    Nema( const Nema & ) = delete ;
+    Nema &operator=( const Nema & ) = delete ;
 
 
-    bool isRunning(const uint8_t engineNum)const  { return running ;}
-    long position(const uint8_t engineNum)   { return 0 ;}
+    bool isRunning()const  { return running ;}
+    long position()   { return 0 ;}
 
 
-    void move( const moveBlock_t &move  ,const  moveInfo_t flags , const int wait  )  { }
-    void moveTo( const moveBlock_t &move , const moveInfo_t flags , const int wait   )  { }
+    void move( const moveBlock_t &move  ,const  moveInfo_t flags = {}, const int wait = 0  )  { moveToCup(move, flags, wait); }
+    void moveTo( const moveBlock_t &move , const moveInfo_t flags = {}, const int wait = 0   )  { moveToCup(move, flags, wait); }
     void moveToCup( const moveBlock_t &move , const moveInfo_t flags = {}, const int wait  = 0   ){
         // seperate task that moves from plannner to stepper and seperate task for planner that makes moves 
         // moveToCup  just manages whether instantly make moveo or enqu in normal manner
@@ -64,8 +67,12 @@ public:
             // rn it is sloppy bcs we only skip Planner queue which is unintuitive imo 
             // so I'd have to have direct engine steering api 49kkkkk
             scurve.stop() ;  
-            while ( auto motion  = scurve.calculateFrequency( move ) ){
-                stepper.enqueue( motion ) ; 
+            if constexpr (std::same_as<decltype(scurve.calculateFrequency(move)), motionBlock_t>) {
+                while ( auto motion  = scurve.calculateFrequency( move ) ){
+                    stepper.enqueue( motion ) ; 
+                }
+            } else {
+                scurve.calculateFrequency( move );
             }
             scurve.start();
         }
@@ -77,7 +84,7 @@ void flush(const uint32_t motionsToFlush = ALL)  {}
     bool stop()  {
         stepper.stop(); 
         scurve.stop() ;
-        task.stop() ;
+        task.join() ;
         running = false ;
         return true ;
     }
@@ -90,9 +97,34 @@ void flush(const uint32_t motionsToFlush = ALL)  {}
 
         return true; 
      }
- 
-   
+
 private:
+
+    // Task entry point stays private: only this class binds it (with `this`) to its own task.
+    static void dataRelayTask(void * arg){
+        auto& instance = *static_cast< Nema* >( arg ) ;
+        auto& scurve = instance.scurve ; 
+        auto& stepper = instance.stepper ; 
+        auto& [dataRelayStart , dataRelayLoopON , plannerStart , plannerLoopON , plannersQueueFull] = message ;  
+
+
+        
+        while ( ! Task::stopRequested() ){
+            
+            auto queueFull =  Task::waitForNotify( plannersQueueFull , 0 ) ;
+
+            if ( queueFull ){
+                if constexpr (requires { scurve.recieve(); }) {
+                    motionBlock_t motion{} ;
+                    for (auto i{0} ; i < Nema::maxBuffor ; ++i){
+                        motion = scurve.recieve() ; 
+                        stepper.enqueue( motion ) ;
+                    }
+                }
+                queueFull = false ;
+            }
+        }
+    }
 
 
     static constexpr uint32_t ALL { 0u };
@@ -104,43 +136,9 @@ private:
     Planner  &scurve ; 
     Stepper &stepper ;
 
-    Task &task ;  
+    Task task ;  
 
     bool running { false } ; 
-
-
-
-
-
-
-    static void dataRelayTask(void * arg){
-        auto& pair = *static_cast< etl::pair<Nema& , uint16_t > * >( arg ) ;
-        auto& [ instance , token ] = pair ;
-        auto& scurve = instance.scurve ; 
-        auto& stepper = instance.stepper ; 
-        auto& [dataRelayStart , dataRelayLoopON , plannerStart , plannerLoopON , plannersQueueFull] = message ;  
-
-
-        
-        while ( ! Task::stopRequested( token ) ){
-            
-            auto queueFull =  Task::waitForNotify( token ,  plannersQueueFull , 0 ) ;
-
-            if ( queueFull ){
-                motionBlock_t motion{} ;
-                for (auto i{0} ; i < Nema::maxBuffor ; ++i){
-                    motion = scurve.recieve() ; 
-                    stepper.enqueue( motion ) ;
-                }
-                queueFull = false ;
-            }
-        }
-    }
-
-   
-
-
-
 
 };
 

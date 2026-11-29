@@ -1,0 +1,19 @@
+dependencies:
+  gin66/FastAccelStepper:
+    component_hash: e726b2afe4692192774abb52778661091d26b226538123a9d53b3b7a958fab86
+    dependencies: []
+    source:
+      git: https://github.com/gin66/FastAccelStepper.git
+      path: .
+      type: git
+    version: 8e55103cf1af98d89be1710ee220844c0cd178f4
+  idf:
+    source:
+      type: idf
+    version: 6.0.2
+direct_dependencies:
+- gin66/FastAccelStepper
+- idf
+manifest_hash: 0046180d474f5b3d5c30ed01e68f68edf60e3e9e226ca2c9c6354e8e61e777a2
+target: esp32
+version: 3.0.0

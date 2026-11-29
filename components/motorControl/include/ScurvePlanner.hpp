@@ -9,7 +9,7 @@
 #include "Mission.hpp"
 #include "scurve.h"
 
-template< class InMove, class Task = FREETask >
+template< class InMove, class Mission_t >
 class ScurvePlanner 
 {
 private:
@@ -26,22 +26,31 @@ private:
     
     void (*destinationEnqueue)(const OutMove &move) { nullptr };
 
-    Task &taskHandle;
-    
+    // Task entry point stays private: only this class binds it (with `this`) to its own task.
     static void scurveTask(void *arg);
+
+    Mission_t task;
 
 public:
     friend class ScurveTesting;
-   
-    ScurvePlanner(Task &task, void (*pDestinationEnqueue)(const OutMove &move) = nullptr);
 
-    static etl::optional<ScurvePlanner> create(Task &task, void (*pDestinationEnqueue)(const OutMove &move));
+    static constexpr uint32_t DEFAULT_STACK_SIZE { 2048 };
+    static constexpr uint32_t DEFAULT_PRIORITY   { 4 };
+
+    explicit ScurvePlanner(void (*pDestinationEnqueue)(const OutMove &move) = nullptr,
+                           uint32_t stackSize = DEFAULT_STACK_SIZE,
+                           uint32_t priority  = DEFAULT_PRIORITY);
+
+    // The owned task holds `this` - the object must never be copied or moved.
+    // Construct it in place (e.g. etl::optional::emplace).
+    ScurvePlanner(const ScurvePlanner &) = delete;
+    ScurvePlanner &operator=(const ScurvePlanner &) = delete;
 
     void calculateFrequency(const InMove &move, void (*pEnqueue)(const OutMove &move) = nullptr);
 
     bool stop();
     
-    bool start(void (*enqueueAdapter)(const OutMove &move));
+    bool start(void (*enqueueAdapter)(const OutMove &move) = nullptr);
 
     bool pause();
 
@@ -49,3 +58,6 @@ public:
 
     bool enqueue(const InMove &motion);
 };
+
+
+#include "../ScurvePlanner.cpp"

@@ -103,12 +103,12 @@ bool EventGroupIsrTransoptor::turnOff(void)
 }
 
 
-const void* EventGroupIsrTransoptor::getSample()const 
+uint32_t EventGroupIsrTransoptor::getSample()const 
 {
-    if ( !phototransistorPin || !emitterPin) return (void*)false; 
+    if ( !phototransistorPin || !emitterPin) return 0u; 
 
-    if ( !gpio_get_level( (gpio_num_t)phototransistorPin ))  return (void*)false ;
+    if ( !gpio_get_level( (gpio_num_t)phototransistorPin ))  return 0u ;
 
-    return (void*)true ;
+    return 1u ;
 }
  

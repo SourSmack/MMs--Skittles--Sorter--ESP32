@@ -1,154 +1,135 @@
-
 #include "Sorter.hpp"
-#include "FreeRTOSWrapper.hpp"
+#include "Mission.hpp"
+#include "EventGroup.hpp"
 #include "Nema.hpp"
 #include "ScurvePlanner.hpp"
 #include "FastAccelWrapper.hpp"
 #include "EventGroupIsrTransoptor.hpp"
-#include "EventFlags.hpp"
+#include "Camera.hpp"
+#include "esp_log.h"
 
 #define TOP_STEP_PIN int8_t(GPIO_NUM_32)
-#define TOP_DIR_PIN GPIO_NUM_33 
+#define TOP_DIR_PIN GPIO_NUM_33
 
-#define BOT_STEP_PIN GPIO_NUM_25 
+#define BOT_STEP_PIN GPIO_NUM_25
 #define BOT_DIR_PIN GPIO_NUM_26
 
-#define PHOTO_PIN GPIO_NUM_27 
-#define EMITTER_PIN GPIO_NUM_14 
+#define PHOTO_PIN GPIO_NUM_27
+#define EMITTER_PIN GPIO_NUM_14
 
 #define UART0_TX GPIO_NUM_1
 #define UART0_RX GPIO_NUM_3
 
+using TaskType       = Mission<TaskHandle_t>;
+using EventFlagsType = EventGroup<EventGroupHandle_t>;
+using PlannerType    = ScurvePlanner<moveBlock_t, TaskType>;
+using StepperType    = FastAccelWrapper;
+using EngineType     = Nema<PlannerType, StepperType, TaskType>;
 
-using genericSorter = Sorter< 
-                        Nema< ScurvePlanner , Mission > ,
-                        Nema< ScurvePlanner , Mission > , 
-                        Camera , 
-                        EventGroupIsrTransoptor  , 
-                        EventGroup < EventGroupHandle_t , EventBits_t  >
-                        >;
+using genericSorter = Sorter<
+    EventFlagsType,
+    TaskType,
+    EngineType,
+    EventGroupIsrTransoptor,
+    EngineType,
+    Camera
+>;
+
+struct UserHardwareConfiguration
+{
+    EventGroupHandle_t egHandle{ nullptr };
+    etl::optional< EventFlagsType > eventFlags;
+
+    etl::optional< EventGroupIsrTransoptor > slideSensor;
+    etl::optional< StepperType > slideStepper;
+    etl::optional< PlannerType > slidePlanner;
+    etl::optional< EngineType > slideEngine;
+
+    etl::optional< Camera > disksSensor;
+    etl::optional< StepperType > disksStepper;
+    etl::optional< PlannerType > disksPlanner;
+    etl::optional< EngineType > disksEngine;
+};
+
+static void plannerEnqueueAdapter(const Scurve::RESULT &) {}
 
 bool peripheralsCreation( UserHardwareConfiguration &peripherals , etl::optional< genericSorter > &sorter );
- 
+
 extern "C" void app_main(void)
 {
-    
-    UserHardwareConfiguration peripherals ;
-    etl::optional< genericSorter > opt_sorter ;
+    UserHardwareConfiguration peripherals;
+    etl::optional< genericSorter > opt_sorter;
 
     if ( !peripheralsCreation( peripherals , opt_sorter ) ){
-        ESP_LOGE("CONFIG", "Peripherals configuration accured error\n", ESP_FAIL);
-        return; 
+        ESP_LOGE("CONFIG", "Peripherals configuration accured error");
+        return;
     }
-    auto &sorter  = *opt_sorter ;
+    auto &sorter = *opt_sorter;
 
-    sorter.startSorting() ;
-    auto status{ sorterErrFlags::OK } ;
-    while (true){ 
-
-        status = sorter.getStatus() ;
-        if ( status == sorterErrFlags::OK  || status == sorterErrFlags::busy ){
-            
-            continue ; 
+    sorter.startSorting();
+    auto status{ sorterErrFlags{} };
+    while (true){
+        status = sorter.getStatus();
+        if ( status == ErrCode::OK || status == ErrCode::busy ){
+            continue;
         }
 
-        ESP_LOGE("ERROR", "Peripherals error accured: %d\n", status );
-        sorter.stopSorting() ;
+        ESP_LOGE("ERROR", "Peripherals error accured: %u", static_cast<unsigned>(static_cast<uint16_t>(status.rawMask)));
+        sorter.stopSorting();
         /*
-         whole device reset routine 
-         either hand reset or automatic routine for reset 
-         */ 
-        break ; 
+         whole device reset routine
+         either hand reset or automatic routine for reset
+         */
+        break;
     }
-
-
 
     while (true){
-        //  MAIN LOOP SOMEHOW ESCAPED 
-
-        ESP_LOGE("APP_MAIN", "Program somehow run away ", ESP_FAIL);
-        vTaskDelay( pdMS_TO_TICKS(1000));
+        //  MAIN LOOP SOMEHOW ESCAPED
+        ESP_LOGE("APP_MAIN", "Program somehow run away");
+        vTaskDelay( pdMS_TO_TICKS(1000) );
     }
-
 }
-
-
-
-                        
-struct UserHardwareConfiguration 
-{
-
-    etl::optional< EventGroup<EventGroupHandle_t , EventBits_t >>   eventFlags;
-    
-    etl::optional< Mission > sortingTask ; 
-
-    etl::optional< SensorConcept EventGroupIsrTransoptor >  slideSensor ;
-    etl::optional< Nema< PlannerConcept Planner , StepperConcept Stepper , TaskConcept Task >>  slideEngine ; 
-    etl::optional< FastAccelWrapper > slideStepper; 
-    etl::optional< ScurvePlanner > slidePlanner ; 
-
-    etl::optional < Camera > disksSensor ;
-    etl::optional< Nema< PlannerConcept Planner , StepperConcept Stepper , TaskConcept Task >>  disksEngine ; 
-    etl::optional< FastAccelWrapper > disksStepper; 
-    etl::optional< ScurvePlanner > disksPlanner ;
- 
-};
 
 bool peripheralsCreation( UserHardwareConfiguration &peripherals , etl::optional< genericSorter > &sorter )
 {
-    auto& [ eventFlags ,
-            sortingTask , 
-            slideSensor , slideEngine , slideStepper , slidePlanner , 
-            disksSensor ,  disksEngine , disksStepper  , disksPlanner ,  ] = peripherals ; 
-            
-    using EventFlagsType   = decltype( eventFlags ) ;
-    using TaskType         = decltype( sortingTask ) ;
+    auto& [ egHandle,
+            eventFlags,
+            slideSensor, slideStepper, slidePlanner, slideEngine,
+            disksSensor, disksStepper, disksPlanner, disksEngine ] = peripherals;
 
-    using SlideSensorType  = decltype( slideSensor ) ;
-    using SlideEngineType  = decltype( slideEngine ) ; 
-    using SlideStepperType = decltype( slideStepper ) ;
-    using SlidePlannerType = decltype( slidePlanner ) ;
+    egHandle = xEventGroupCreate();
+    if ( egHandle == nullptr ) return false;
 
-    using DisksSensorType  = decltype( disksSensor ) ;
-    using DisksEngineType  = decltype( disksEngine ) ;
-    using DisksStepperType = decltype( disksStepper ) ;
-    using DisksPlannerType = decltype( disksPlanner ) ;
+    if ( eventFlags = EventFlagsType::create( egHandle, BIT_DISKSSENSOR_INPUT | BIT_TRANSOPTOR_INPUT | BIT_SLIDE_ENGINE_FINISHED | BIT_DISK_ENGINE_FINISHED );
+         eventFlags == etl::nullopt )
+        return false;
 
+    if ( slideSensor = EventGroupIsrTransoptor::create( PHOTO_PIN, EMITTER_PIN, egHandle, BIT_TRANSOPTOR_INPUT );
+         slideSensor == etl::nullopt )
+        return false;
 
+    if ( slideStepper = StepperType::create( BOT_STEP_PIN, BOT_DIR_PIN );
+         slideStepper == etl::nullopt )
+        return false;
 
-    if (  eventFlags  = EventFlagsType::create( BIT_DISKSSENSOR_INPUT   , BIT_TRANSOPTOR_INPUT , BIT_SLIDE_ENGINE_FINISHED  , BIT_DISK_ENGINE_FINISHED) ; 
-        eventFlags == etl::nullopt )  
-        return false ;
+    // Objects owning a task are non-movable (the task holds `this`) - construct them in place.
+    slidePlanner.emplace( plannerEnqueueAdapter );
 
-    if ( sortingTask = TaskType::create( _sortingFunction  , &sorter , 2024 , 4  ) ; 
-        sortingTask == etl::nullopt) 
-        return false ; 
+    slideEngine.emplace( BOT_STEP_PIN, BOT_DIR_PIN, *slidePlanner, *slideStepper );
 
-    
-    if ( slideSensor = SlideSensorType::create( PHOTO_PIN, EMITTER_PIN , eventFlags , BIT_TRANSOPTOR_INPUT   ); 
-        slideSensor == etl::nullopt )
-        return false ;
-    if ( slideEngine = SlideEngineType::create( BOT_STEP_PIN , BOT_DIR_PIN , slidePlanner , slideStepper ) ; 
-        slideEngine == etl::nullopt )
-        return false ;
+    if ( disksSensor = Camera::create( COLORSENSOR_RX_BUFF_SIZE, 10, uart_config_t{}, UART_NUM_1, UART0_TX, UART0_RX, *eventFlags );
+         disksSensor == etl::nullopt )
+        return false;
 
+    if ( disksStepper = StepperType::create( TOP_STEP_PIN, TOP_DIR_PIN );
+         disksStepper == etl::nullopt )
+        return false;
 
+    disksPlanner.emplace( plannerEnqueueAdapter );
 
+    disksEngine.emplace( TOP_STEP_PIN, TOP_DIR_PIN, *disksPlanner, *disksStepper );
 
+    sorter.emplace( *eventFlags, *slideEngine, *slideSensor, *disksEngine, *disksSensor );
 
-    disksSensor = DisksSensorType::create( UART0_TX , UART0_RX  , eventFlags , BIT_DISKSSENSOR_INPUT); 
-    if ( disksSensor == etl::nullopt ) return false ;
-    disksEngine = DisksEngineType::create( TOP_STEP_PIN , TOP_DIR_PIN , disksPlanner, disksStepper ) ;
-    if ( disksEngine == etl::nullopt ) return false ; 
- 
-    
-
-    sorter.emplace( *eventFlags , *sortingTask ,  *slideEngine , *slideSensor , *disksEngine , *disksSensor   );
-    if ( sorter == etl::nullopt ) return false ;
-
-    return true ;
+    return true;
 }
-
-
-
-                    

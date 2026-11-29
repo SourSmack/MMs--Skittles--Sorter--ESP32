@@ -1,43 +1,35 @@
-
-#include "ScurvePlanner.hpp"
-
-template< class InMove, class Task >
-void ScurvePlanner<InMove, Task>::scurveTask(void *arg)
+template< class InMove, class Mission_t >
+void ScurvePlanner<InMove, Mission_t>::scurveTask(void *arg)
 {
     auto* instance = static_cast<ScurvePlanner*>(arg);
     auto& movesQ = instance->movesQ;
     auto& destinationEnqueue = instance->destinationEnqueue;
     
-    while (!Task::stopRequested()) {
-        if (Task::waitForNotify(ScurvePlanner::pauseBit, 0)) {
-            while (Task::waitForNotify(ScurvePlanner::resumeBit, 0)) {
-                Task::yield();
+    while (!Mission_t::stopRequested()) {
+        if (Mission_t::waitForNotify(ScurvePlanner::pauseBit, 0)) {
+            while (Mission_t::waitForNotify(ScurvePlanner::resumeBit, 0)) {
+                Mission_t::yield();
             } 
         }
         if (!movesQ.empty()) {
             instance->calculateFrequency(movesQ.front(), destinationEnqueue);
             movesQ.pop();
         } else {
-            Task::yield();
+            Mission_t::yield();
         }
     }
 }
 
-template< class InMove, class Task >
-ScurvePlanner<InMove, Task>::ScurvePlanner(Task &task, void (*pDestinationEnqueue)(const OutMove &move))
-    : destinationEnqueue(pDestinationEnqueue), 
-      taskHandle(task) 
+template< class InMove, class Mission_t >
+ScurvePlanner<InMove, Mission_t>::ScurvePlanner(void (*pDestinationEnqueue)(const OutMove &move),
+                                                uint32_t stackSize,
+                                                uint32_t priority)
+    : destinationEnqueue(pDestinationEnqueue),
+      task(&ScurvePlanner::scurveTask, this, stackSize, priority)
 {}
 
-template< class InMove, class Task >
-etl::optional<ScurvePlanner<InMove, Task>> ScurvePlanner<InMove, Task>::create(Task &task, void (*pDestinationEnqueue)(const OutMove &move))
-{
-    ScurvePlanner tmp{task, pDestinationEnqueue};
-    return tmp;
-}
-
-template< class InMove, class Task >
-void ScurvePlanner<InMove, Task>::calculateFrequency(const InMove &move, void (*pEnqueue)(const OutMove &move))
+template< class InMove, class Mission_t >
+void ScurvePlanner<InMove, Mission_t>::calculateFrequency(const InMove &move, void (*pEnqueue)(const OutMove &move))
 {
     static Scurve calc{}; 
     const auto destinationEnqueue = (pEnqueue) ? pEnqueue : ScurvePlanner::destinationEnqueue;  
@@ -46,7 +38,7 @@ void ScurvePlanner<InMove, Task>::calculateFrequency(const InMove &move, void (*
     OutMove res;
     
     do{
-        auto res = calc.motion(
+        res = calc.motion(
             move.traversalSpeed,
             move.maxAcc,       
             move.startSpeed,    
@@ -60,50 +52,50 @@ void ScurvePlanner<InMove, Task>::calculateFrequency(const InMove &move, void (*
         time += 0.1;
         destinationEnqueue(res);
     }while ( time < res.ct ) ;
-
 }
 
-template< class InMove, class Task >
-bool ScurvePlanner<InMove, Task>::stop()
+template< class InMove, class Mission_t >
+bool ScurvePlanner<InMove, Mission_t>::stop()
 {
-    if (!taskHandle.isRunning()) return true;
-    if (!taskHandle.join()) return false;
+    if (!task.isRunning()) return true;
+    if (!task.join()) return false;
     return true;
 }
 
-template< class InMove, class Task >
-bool ScurvePlanner<InMove, Task>::start(void (*enqueueAdapter)(const OutMove &move))
+template< class InMove, class Mission_t >
+bool ScurvePlanner<InMove, Mission_t>::start(void (*enqueueAdapter)(const OutMove &move))
 {
-    if (taskHandle.isRunning()) return false;
+    if (task.isRunning()) return false;
 
-    destinationEnqueue = enqueueAdapter; 
+    if (enqueueAdapter != nullptr) {
+        destinationEnqueue = enqueueAdapter;
+    }
 
-    if (!taskHandle.start()) {
-        destinationEnqueue = nullptr;
+    if (!task.start()) {
         return false;
     } 
     return true; 
 }
 
-template< class InMove, class Task >
-bool ScurvePlanner<InMove, Task>::pause()
+template< class InMove, class Mission_t >
+bool ScurvePlanner<InMove, Mission_t>::pause()
 {
-    if (!taskHandle.notify(pauseBit)) return false;
+    if (!task.notify(pauseBit)) return false;
     return true;
 }
 
-template< class InMove, class Task >
-bool ScurvePlanner<InMove, Task>::resume()
+template< class InMove, class Mission_t >
+bool ScurvePlanner<InMove, Mission_t>::resume()
 {
-    if (!taskHandle.notify(resumeBit)) return false;
+    if (!task.notify(resumeBit)) return false;
     return true;
 }
 
-template< class InMove, class Task >
-bool ScurvePlanner<InMove, Task>::enqueue(const InMove &motion)
+template< class InMove, class Mission_t >
+bool ScurvePlanner<InMove, Mission_t>::enqueue(const InMove &motion)
 {
     if (movesQ.full()) return false;
 
     movesQ.push(motion);
     return true;
-} 
+}

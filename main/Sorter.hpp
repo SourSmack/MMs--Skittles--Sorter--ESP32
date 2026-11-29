@@ -6,7 +6,6 @@
 
 
 
-#include <magic_enum.hpp>
 #include "etl/optional.h"
 #include "etl/string.h"
 
@@ -53,7 +52,7 @@ constexpr  etl::array<moveBlock_t , 6> cupsMoves{
 
 };
 
-auto UNKNOWN_CUP_IDX = cupsMoves.size() - 1 ;
+inline constexpr auto UNKNOWN_CUP_IDX = cupsMoves.size() - 1 ;
 
 constexpr moveBlock_t flushCandy{ 2 }; 
 constexpr moveBlock_t fetchCandy{ 1 }; 
@@ -124,18 +123,27 @@ class Sorter{
 public:
 
 
+    static constexpr uint32_t DEFAULT_STACK_SIZE { 2048 } ;
+    static constexpr uint32_t DEFAULT_PRIORITY   { 4 } ;
+
     Sorter( EventFlagsType  &p_eventGroup , 
-            TaskType        &p_sortingTask  , 
             SlideEngineType &p_slideEngine , 
             SlideSensorType &p_slidePositionSensor , 
             DisksEngineType &p_disksEngine , 
-            DisksSensorType &p_colorSensor  ) : eventGroup( p_eventGroup ) , 
-                                                sortingTask( p_sortingTask )  , 
+            DisksSensorType &p_colorSensor ,
+            uint32_t stackSize = DEFAULT_STACK_SIZE ,
+            uint32_t priority  = DEFAULT_PRIORITY ) : eventGroup( p_eventGroup ) , 
+                                                sortingTask( &Sorter::_sortingFunction , this , stackSize , priority ) , 
                                                 slideEngine( p_slideEngine ) , 
                                                 slidePositionSensor( p_slidePositionSensor) , 
                                                 disksEngine( p_disksEngine ) ,
                                                 disksSensor( p_colorSensor )
                                                 {} 
+
+    // The owned task holds `this` - the object must never be copied or moved.
+    // Construct it in place (e.g. etl::optional::emplace).
+    Sorter( const Sorter & ) = delete ;
+    Sorter &operator=( const Sorter & ) = delete ;
 
 
 
@@ -147,7 +155,7 @@ public:
     sorterErrFlags getStatus()const{ return status ; }
 
     sorterErrFlags stopSorting(){ 
-        sortingTask.stop() ; 
+        sortingTask.join() ; 
         return ErrCode::OK ;
     }
 
@@ -220,7 +228,7 @@ private:
 
     EventFlagsType  &eventGroup ; 
 
-    TaskType &sortingTask  ;
+    TaskType sortingTask  ;
 
     SlideEngineType &slideEngine;
     SlideSensorType &slidePositionSensor;
@@ -233,10 +241,10 @@ private:
     sorterErrFlags status  ; 
     
 
+    // Task entry point stays private: only this class binds it (with `this`) to its own task.
     static void _sortingFunction(void *pvParameter){
-        auto& pair = *static_cast< etl::pair<Sorter& , uint16_t > * >( pvParameter ) ;
-        auto& [ instance , token ] = pair ;
-        auto& [ eventGroup , sortingTask , slideEngine , slidePositionSensor , disksEngine , disksSensor , status  ] = instance ;
+        auto& instance = *static_cast< Sorter * >( pvParameter ) ;
+        auto& status = instance.status ;
 
         static bool isHoomed{ false } ;
 
@@ -255,14 +263,13 @@ private:
         if ( status != ErrCode::OK ) return ;
 
 
-        while ( ! FREETask::stopRequested( token ) ){
+        while ( ! TaskType::stopRequested() ){
             instance.sortSingleCandy() ;
         }
 
 
     }
-    template< class T > 
-    friend  bool peripheralsCreation( UserHardwareConfiguration &peripherals , etl::optional< T > &sorter );
+
 };
 
 

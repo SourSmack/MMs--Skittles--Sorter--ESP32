@@ -49,13 +49,15 @@ template<class T>
 concept PlannerConcept = requires( T Planner , T ConstPlanner , 
                                     const moveBlock_t &move ){
 
-    { Planner.calculateFrequency( move )} -> std::same_as< motionBlock_t > ; 
-    //{ T::create() } -> std::same_as< etl::optional< T>> ; 
-
-    { Planner.recieve() }       -> std::same_as< motionBlock_t > ;
     { Planner.stop() }          -> std::same_as< bool > ;
     { Planner.start() }         -> std::same_as< bool > ;
-    { Planner.enqueue( move ) } -> std::same_as< void > ;
+    { Planner.enqueue( move ) } ;
+    requires (requires {
+        { Planner.calculateFrequency( move ) } -> std::same_as< motionBlock_t > ;
+        { Planner.recieve() }                  -> std::same_as< motionBlock_t > ;
+    } || requires {
+        { Planner.calculateFrequency( move ) } -> std::same_as< void > ;
+    });
     
 };
 
@@ -80,6 +82,9 @@ concept TaskConcept =
                                 const uint32_t ms , 
                                 const uint32_t message , const uint32_t delay   
                                                 ){
+
+    // Owners construct their task in place, binding their private static entry point with `this`.
+    requires std::constructible_from< T , void (*)(void*) , void* , uint32_t , uint32_t > ;
 
     //{ T::create(  task ,  arg ,   stackSize ,  priority) }  -> std::same_as< etl::optional< T >> ;
     //requires !std::destructible<T> ; // private/protected : ~T(){ .... } ;
