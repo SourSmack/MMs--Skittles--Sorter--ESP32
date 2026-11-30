@@ -10,23 +10,67 @@
 #include "EventGroup.hpp"
 #include "EventQueue.hpp"
 #include "etl/optional.h"
+#include "Courier.hpp"
+#include "Mission.hpp"
+#include "portmacro.h"
 
 #define COLORSENSOR_WORD_SIZE 20
 
-using pc_uart_config_t = uart_config_t;
 
+template< class Mission_t  >
 class Camera
 {
 private:
-    uart_config_t cameraUart;
+    /*uart_config_t cameraUart;
     uart_port_t uartNum;
     int buffsize;
     int rxPin;
     int txPin;
-    int queSize;
+    int queSize;*/
 
-    EventQueue<QueueHandle_t> queHandle{nullptr};
-    EventGroup<EventGroupHandle_t> eventGroup;
+    SynchEsp< Mission_t, 
+              32, 
+              Courier_t >  stringPatternUart ; 
+
+    //EventQueue<QueueHandle_t> eventQueueUartPattern{nullptr};
+    //EventGroup<EventGroupHandle_t> eventGroup;
+
+    static constexpr auto transferCallback = +[]( void *arg) -> bool {
+        auto& instance = * static_cast< Camera<Mission_t>*( arg ) ;
+        // its missing uart configuartion for pattern detection
+        uart_event_t event;
+
+        if ( !instance.eventQueueUartPattern( &event , portMAX_DELAY ) )
+            continue ;
+
+        if (event.type != UART_PATTERN_DET)
+        {
+            uart_flush_input(instance->uartNum);
+            continue;
+        }
+
+        int pos = uart_pattern_pop_pos(instance->uartNum);
+        if (pos == -1)
+            continue;
+
+        if (pos >= static_cast<int>(sizeof(dtmp)))
+        {
+            uart_flush(instance->uartNum);
+            continue;
+        }
+
+        int readLen = uart_read_bytes(instance->uartNum, dtmp, pos + 1, pdMS_TO_TICKS(100));
+        if (readLen >= 0)
+        {
+            dtmp[readLen] = '\0';
+        }
+
+        etl::string<32> tmpString{reinterpret_cast<char *>(dtmp)};
+        instance->last_word = tmpString;
+
+        instance->eventGroup.setBits(instance->colorSensorBit);
+
+    }
 
     etl::string<COLORSENSOR_WORD_SIZE> last_word;
 
@@ -123,12 +167,12 @@ public:
         return true;
     }*/
 
-    Camera(int buffsize,
+    Camera(/*int buffsize,
            int queSize,
            const pc_uart_config_t &uartCfg,
            uart_port_t uartNum,
            int txPin,
-           int rxPin,
+           int rxPin,*/
            EventQueue<QueueHandle_t> queHandle,
            const EventGroup<EventGroupHandle_t> &eg)
         : cameraUart(uartCfg),
