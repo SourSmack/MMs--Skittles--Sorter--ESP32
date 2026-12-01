@@ -242,7 +242,7 @@ private:
     
 
     // Task entry point stays private: only this class binds it (with `this`) to its own task.
-    static void _sortingFunction(void *pvParameter){
+    static void _sortingFunction( typename TaskType::Context &ctx , void *pvParameter){
         auto& instance = *static_cast< Sorter * >( pvParameter ) ;
         auto& status = instance.status ;
 
@@ -263,7 +263,7 @@ private:
         if ( status != ErrCode::OK ) return ;
 
 
-        while ( ! TaskType::stopRequested() ){
+        while ( ! ctx.stopRequested() ){
             instance.sortSingleCandy() ;
         }
 

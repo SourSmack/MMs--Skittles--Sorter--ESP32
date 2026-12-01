@@ -24,7 +24,9 @@ using TaskType       = Mission<TaskHandle_t>;
 using EventFlagsType = EventGroup<EventGroupHandle_t>;
 using PlannerType    = ScurvePlanner<moveBlock_t, TaskType>;
 using StepperType    = FastAccelWrapper;
-using EngineType     = Nema<PlannerType, StepperType, TaskType>;
+// Nema's task carries its own named bit (plannersQueueFull) in the parent -> child layout.
+using NemaTaskType   = Mission<TaskHandle_t, NemaParentToChildEvent>;
+using EngineType     = Nema<PlannerType, StepperType, NemaTaskType>;
 
 using genericSorter = Sorter<
     EventFlagsType,
@@ -37,7 +39,6 @@ using genericSorter = Sorter<
 
 struct UserHardwareConfiguration
 {
-    EventGroupHandle_t egHandle{ nullptr };
     etl::optional< EventFlagsType > eventFlags;
 
     etl::optional< EventGroupIsrTransoptor > slideSensor;
@@ -92,19 +93,14 @@ extern "C" void app_main(void)
 
 bool peripheralsCreation( UserHardwareConfiguration &peripherals , etl::optional< genericSorter > &sorter )
 {
-    auto& [ egHandle,
-            eventFlags,
+    auto& [ eventFlags,
             slideSensor, slideStepper, slidePlanner, slideEngine,
             disksSensor, disksStepper, disksPlanner, disksEngine ] = peripherals;
 
-    egHandle = xEventGroupCreate();
-    if ( egHandle == nullptr ) return false;
+    // EventGroup owns its kernel object (static buffer inside) - construct it in place.
+    eventFlags.emplace();
 
-    if ( eventFlags = EventFlagsType::create( egHandle, BIT_DISKSSENSOR_INPUT | BIT_TRANSOPTOR_INPUT | BIT_SLIDE_ENGINE_FINISHED | BIT_DISK_ENGINE_FINISHED );
-         eventFlags == etl::nullopt )
-        return false;
-
-    if ( slideSensor = EventGroupIsrTransoptor::create( PHOTO_PIN, EMITTER_PIN, egHandle, BIT_TRANSOPTOR_INPUT );
+    if ( slideSensor = EventGroupIsrTransoptor::create( PHOTO_PIN, EMITTER_PIN, eventFlags->handle(), BIT_TRANSOPTOR_INPUT );
          slideSensor == etl::nullopt )
         return false;
 

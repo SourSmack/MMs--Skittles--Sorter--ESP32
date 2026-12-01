@@ -78,26 +78,32 @@ template< class T>
 concept TaskConcept = 
                     requires( 
                                 T Task , const T ConstTask ,
-                                void (*task)(void*arg) , void * arg ,  const uint32_t stackSize , const uint32_t priority,  //  etl::optional< T> T::createTask( ... ) 
+                                typename T::Context &Ctx ,              // child's view of the task
+                                const typename T::parentToChildEvent toChild ,   // typed bits: parent -> child
+                                const typename T::childToParentEvent toParent ,  // typed bits: child -> parent
+                                void * arg ,  const uint32_t stackSize , const uint32_t priority,  //  etl::optional< T> T::createTask( ... ) 
                                 const uint32_t ms , 
                                 const uint32_t message , const uint32_t delay   
                                                 ){
 
     // Owners construct their task in place, binding their private static entry point with `this`.
-    requires std::constructible_from< T , void (*)(void*) , void* , uint32_t , uint32_t > ;
+    requires std::constructible_from< T , void (*)( typename T::Context& , void* ) , void* , uint32_t , uint32_t > ;
 
     //{ T::create(  task ,  arg ,   stackSize ,  priority) }  -> std::same_as< etl::optional< T >> ;
     //requires !std::destructible<T> ; // private/protected : ~T(){ .... } ;
 
     //{ Task.set( task , arg , stackSize , priority  ) } -> std::same_as< bool > ;
-    { Task.notify(  message )  }            -> std::same_as< bool > ;
+    { Task.notify( toChild ) }               -> std::same_as< bool > ;
     { Task.requestStop() }   -> std::same_as< bool > ;
     { Task.join() }          -> std::same_as< bool > ; 
     { Task.start() } -> std::same_as< bool > ;
+    { Task.waitForChild( toParent , delay ) } -> std::same_as< bool > ;
 
+    // child side - only through the Context passed to the task function
+    { Ctx.stopRequested() }                   -> std::same_as< bool > ;
+    { Ctx.waitForNotify( toChild , delay ) }  -> std::same_as< bool > ;
+    { Ctx.notifyParent( toParent ) }          -> std::same_as< bool > ;
 
-    { T::waitForNotify( message ,  delay ) }  -> std::same_as< bool > ;
-    { T::stopRequested() }   -> std::same_as< bool > ;
     { T::waitMS( ms )} -> std::same_as<void> ;
     { T::MAX_DELAY } -> std::convertible_to< uint32_t > ;
 
