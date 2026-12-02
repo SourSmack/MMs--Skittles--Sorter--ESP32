@@ -199,4 +199,6 @@ public:
     bool turnOn();
     bool turnOff();
     uint32_t getSample() const;
+    Message_t next() ;
+    Message_t newest() ;
 };

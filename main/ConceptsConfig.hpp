@@ -79,8 +79,8 @@ concept TaskConcept =
                     requires( 
                                 T Task , const T ConstTask ,
                                 typename T::Context &Ctx ,              // child's view of the task
-                                const typename T::parentToChildEvent toChild ,   // typed bits: parent -> child
-                                const typename T::childToParentEvent toParent ,  // typed bits: child -> parent
+                                const typename T::fromParentEvent toChild ,   // typed bits: parent -> child
+                                const typename T::fromChildEvent toParent ,  // typed bits: child -> parent
                                 void * arg ,  const uint32_t stackSize , const uint32_t priority,  //  etl::optional< T> T::createTask( ... ) 
                                 const uint32_t ms , 
                                 const uint32_t message , const uint32_t delay   

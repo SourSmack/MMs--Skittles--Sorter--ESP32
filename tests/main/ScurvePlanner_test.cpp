@@ -35,6 +35,9 @@ protected:
         planner.task.runEntry();
     }
 
+    // Mock context the task function gets (planner.task is private - the fixture is a friend).
+    TaskMOCK::Context &ctx() { return planner.task.ctx; }
+
     void SetUp() override {
         g_callbackMock = new EnqueueCallbackMock();
     }
@@ -122,25 +125,27 @@ TEST_F(StopTest, succeedsIfTaskJoinSucceeds) {
 // ==============================================================================
 using ControlBitsTest = ScurveTesting;
 
-// pauseBit w ScurvePlanner ma wartość 1 << 1 (czyli 2)
+// Bity pause/resume z domyślnego układu rodzic -> dziecko (fromParentEvent).
+static uint32_t pauseBits()  { return fromParentEvent::pause.bits; }
+static uint32_t resumeBits() { return fromParentEvent::resume.bits; }
+
 TEST_F(ControlBitsTest, pauseFailsIfNotifyFails) {
-    EXPECT_CALL(taskMockImpl, notify(2)).WillOnce(Return(false));
+    EXPECT_CALL(taskMockImpl, notify(pauseBits())).WillOnce(Return(false));
     EXPECT_FALSE(planner.pause());
 }
 
 TEST_F(ControlBitsTest, pauseSucceedsIfNotifySucceeds) {
-    EXPECT_CALL(taskMockImpl, notify(2)).WillOnce(Return(true));
+    EXPECT_CALL(taskMockImpl, notify(pauseBits())).WillOnce(Return(true));
     EXPECT_TRUE(planner.pause());
 }
 
-// resumeBit ma wartość 1 << 2 (czyli 4)
 TEST_F(ControlBitsTest, resumeFailsIfNotifyFails) {
-    EXPECT_CALL(taskMockImpl, notify(4)).WillOnce(Return(false));
+    EXPECT_CALL(taskMockImpl, notify(resumeBits())).WillOnce(Return(false));
     EXPECT_FALSE(planner.resume());
 }
 
 TEST_F(ControlBitsTest, resumeSucceedsIfNotifySucceeds) {
-    EXPECT_CALL(taskMockImpl, notify(4)).WillOnce(Return(true));
+    EXPECT_CALL(taskMockImpl, notify(resumeBits())).WillOnce(Return(true));
     EXPECT_TRUE(planner.resume());
 }
 
@@ -175,20 +180,22 @@ using TaskLoopTest = ScurveTesting;
 
 // Testujemy, czy funkcja Taska zatrzyma się, gdy `stopRequested()` zwróci true
 TEST_F(TaskLoopTest, taskExitsOnStopRequest) {
+    auto& ctx = this->ctx();
     // Pętla sprawdza stopRequested() jako pierwsze - przy true kończy się od razu.
-    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested()).WillOnce(Return(true));
-    EXPECT_CALL(staticMethodsTaskMOCK, waitForNotify(_, _)).Times(0);
+    EXPECT_CALL(ctx, stopRequested()).WillOnce(Return(true));
+    EXPECT_CALL(ctx, waitForNotify(_, _)).Times(0);
 
     runTask();
 }
 
 // Jedna iteracja z pustą kolejką: brak pauzy -> yield -> stop.
 TEST_F(TaskLoopTest, emptyQueueYieldsUntilStop) {
+    auto& ctx = this->ctx();
     testing::InSequence seq;
-    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested()).WillOnce(Return(false));
-    EXPECT_CALL(staticMethodsTaskMOCK, waitForNotify(_, _)).WillOnce(Return(false));
-    EXPECT_CALL(staticMethodsTaskMOCK, yield());
-    EXPECT_CALL(staticMethodsTaskMOCK, stopRequested()).WillOnce(Return(true));
+    EXPECT_CALL(ctx, stopRequested()).WillOnce(Return(false));
+    EXPECT_CALL(ctx, waitForNotify(_, _)).WillOnce(Return(false));
+    EXPECT_CALL(ctx, yield());
+    EXPECT_CALL(ctx, stopRequested()).WillOnce(Return(true));
 
     runTask();
 }

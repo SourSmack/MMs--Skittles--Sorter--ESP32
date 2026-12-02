@@ -8,6 +8,7 @@
 
 #include "etl/optional.h"
 #include "cstdint"
+#include "BitMask.hpp"
 //#include "Mission.hpp"
 
 struct message_t{
@@ -25,8 +26,20 @@ typedef enum {
     OK 
 }err_code_t;
 
+// Parent -> child bits of Nema's task (Mission layout): Nema's own named bit + bits Mission needs.
+struct NemaFromParentEvent : BitMask< NemaFromParentEvent > {
+    using BitMask::BitMask ;
+    static const NemaFromParentEvent plannersQueueFull , freeSpace , stop , pause , resume ;
+};
+inline constexpr NemaFromParentEvent NemaFromParentEvent::plannersQueueFull { 1u << 0 } ;
+inline constexpr NemaFromParentEvent NemaFromParentEvent::freeSpace         { 0x1FFFFFFEu } ;
+inline constexpr NemaFromParentEvent NemaFromParentEvent::stop              { 1u << 29 } ;
+inline constexpr NemaFromParentEvent NemaFromParentEvent::pause             { 1u << 30 } ;
+inline constexpr NemaFromParentEvent NemaFromParentEvent::resume            { 1u << 31 } ;
+
 
 template < PlannerConcept Planner , StepperConcept Stepper , TaskConcept Task > 
+    requires requires { { Task::fromParentEvent::plannersQueueFull } -> std::same_as< const typename Task::fromParentEvent& > ; }
 class Nema  
 {
 public:
@@ -101,17 +114,16 @@ void flush(const uint32_t motionsToFlush = ALL)  {}
 private:
 
     // Task entry point stays private: only this class binds it (with `this`) to its own task.
-    static void dataRelayTask(void * arg){
+    static void dataRelayTask( typename Task::Context &ctx , void * arg ){
         auto& instance = *static_cast< Nema* >( arg ) ;
         auto& scurve = instance.scurve ; 
         auto& stepper = instance.stepper ; 
-        auto& [dataRelayStart , dataRelayLoopON , plannerStart , plannerLoopON , plannersQueueFull] = message ;  
 
 
         
-        while ( ! Task::stopRequested() ){
+        while ( ! ctx.stopRequested() ){
             
-            auto queueFull =  Task::waitForNotify( plannersQueueFull , 0 ) ;
+            auto queueFull =  ctx.waitForNotify( Task::fromParentEvent::plannersQueueFull , 0 ) ;
 
             if ( queueFull ){
                 if constexpr (requires { scurve.recieve(); }) {

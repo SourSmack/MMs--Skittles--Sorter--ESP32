@@ -15,11 +15,8 @@ class ScurvePlanner
 private:
     using OutMove = Scurve::RESULT;
     
-    enum {
-        stopBit   = 0,
-        pauseBit  = 1 << 1,
-        resumeBit = 1 << 2 
-    };
+    // Named bits of the task's parent -> child layout (Mission_t::fromParentEvent).
+    using FromParentEvent = typename Mission_t::fromParentEvent;
     
     static constexpr int MAXBUFFOR { 64 };
     etl::circular_buffer<InMove, MAXBUFFOR> movesQ{}; 
@@ -27,7 +24,7 @@ private:
     void (*destinationEnqueue)(const OutMove &move) { nullptr };
 
     // Task entry point stays private: only this class binds it (with `this`) to its own task.
-    static void scurveTask(void *arg);
+    static void scurveTask(typename Mission_t::Context &ctx, void *arg);
 
     Mission_t task;
 

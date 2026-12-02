@@ -20,12 +20,12 @@
 #define UART0_TX GPIO_NUM_1
 #define UART0_RX GPIO_NUM_3
 
-using TaskType       = Mission<TaskHandle_t>;
+using TaskType       = Mission<TaskHandle_t, EventGroup<EventGroupHandle_t>, fromParentEvent, fromChildEvent>;
 using EventFlagsType = EventGroup<EventGroupHandle_t>;
 using PlannerType    = ScurvePlanner<moveBlock_t, TaskType>;
 using StepperType    = FastAccelWrapper;
 // Nema's task carries its own named bit (plannersQueueFull) in the parent -> child layout.
-using NemaTaskType   = Mission<TaskHandle_t, NemaParentToChildEvent>;
+using NemaTaskType   = Mission<TaskHandle_t, EventGroup<EventGroupHandle_t>, NemaFromParentEvent, fromChildEvent>;
 using EngineType     = Nema<PlannerType, StepperType, NemaTaskType>;
 
 using genericSorter = Sorter<

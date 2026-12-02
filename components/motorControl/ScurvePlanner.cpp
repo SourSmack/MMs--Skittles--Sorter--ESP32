@@ -1,21 +1,21 @@
 template< class InMove, class Mission_t >
-void ScurvePlanner<InMove, Mission_t>::scurveTask(void *arg)
+void ScurvePlanner<InMove, Mission_t>::scurveTask(typename Mission_t::Context &ctx, void *arg)
 {
     auto* instance = static_cast<ScurvePlanner*>(arg);
     auto& movesQ = instance->movesQ;
     auto& destinationEnqueue = instance->destinationEnqueue;
     
-    while (!Mission_t::stopRequested()) {
-        if (Mission_t::waitForNotify(ScurvePlanner::pauseBit, 0)) {
-            while (Mission_t::waitForNotify(ScurvePlanner::resumeBit, 0)) {
-                Mission_t::yield();
+    while (!ctx.stopRequested()) {
+        if (ctx.waitForNotify(FromParentEvent::pause, 0)) {
+            while (ctx.waitForNotify(FromParentEvent::resume, 0)) {
+                ctx.yield();
             } 
         }
         if (!movesQ.empty()) {
             instance->calculateFrequency(movesQ.front(), destinationEnqueue);
             movesQ.pop();
         } else {
-            Mission_t::yield();
+            ctx.yield();
         }
     }
 }
@@ -80,14 +80,14 @@ bool ScurvePlanner<InMove, Mission_t>::start(void (*enqueueAdapter)(const OutMov
 template< class InMove, class Mission_t >
 bool ScurvePlanner<InMove, Mission_t>::pause()
 {
-    if (!task.notify(pauseBit)) return false;
+    if (!task.notify(FromParentEvent::pause)) return false;
     return true;
 }
 
 template< class InMove, class Mission_t >
 bool ScurvePlanner<InMove, Mission_t>::resume()
 {
-    if (!task.notify(resumeBit)) return false;
+    if (!task.notify(FromParentEvent::resume)) return false;
     return true;
 }
 
