@@ -68,7 +68,7 @@ private:
         etl::string<32> tmpString{reinterpret_cast<char *>(dtmp)};
         instance->last_word = tmpString;
 
-        instance->eventGroup.setBits(instance->colorSensorBit);
+        instance->eventGroup().setBits(instance->colorSensorBit);
 
     }
 
